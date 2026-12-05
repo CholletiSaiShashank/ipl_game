@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cricket Batting Simulator</title>
+<style>
+:root{--bg:#0e1621;--card:#16212f;--c2:#1c2b3c;--line:#27384c;--g:#22c55e;--tx:#e8eef5;--mu:#8fa1b5;--red:#ef4444;--amb:#f59e0b}
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 system-ui,"Segoe UI",Arial,sans-serif;background:var(--bg);color:var(--tx);display:flex;min-height:100vh}
+nav{width:215px;background:#0a111a;padding:14px 8px;position:sticky;top:0;height:100vh;flex:none;overflow:auto}
+nav h1{font-size:16px;color:var(--g);margin:0 8px 14px}nav a{display:block;padding:9px 12px;border-radius:8px;color:var(--mu);cursor:pointer;transition:.15s}
+nav a.on,nav a:hover{background:var(--c2);color:var(--tx)}nav a.on{border-left:3px solid var(--g)}
+main{flex:1;padding:20px;min-width:0}h2{margin:0 0 14px;font-size:20px}h3{margin:0 0 10px;font-size:15px;color:var(--g)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px;box-shadow:0 2px 8px #0005}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}.g2{grid-template-columns:repeat(auto-fit,minmax(320px,1fr))}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}.kpi b{display:block;font-size:26px;color:var(--g)}.kpi span{color:var(--mu);font-size:12px}
+table{width:100%;border-collapse:collapse}th,td{padding:7px 9px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}th:first-child,td:first-child,.l{text-align:left}
+th{color:var(--mu);font-weight:600;font-size:12px;background:var(--c2)}.tw{overflow-x:auto}
+button,.btn{background:var(--g);color:#04120a;border:0;border-radius:8px;padding:8px 14px;font-weight:600;cursor:pointer;font-size:13px}
+button.s{background:var(--c2);color:var(--tx);border:1px solid var(--line)}button.d{background:var(--red);color:#fff}button.sm{padding:4px 9px;font-size:12px}
+input,select{background:#0e1823;color:var(--tx);border:1px solid var(--line);border-radius:8px;padding:8px;width:100%;font-size:13px}
+label{display:block;font-size:12px;color:var(--mu);margin:8px 0 3px}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end}.row>*{flex:1;min-width:120px}
+.tag{display:inline-block;padding:1px 8px;border-radius:99px;font-size:11px;background:var(--c2);border:1px solid var(--line)}
+.strength{color:var(--g)}.weakness{color:var(--red)}.neutral{color:var(--amb)}.mu{color:var(--mu)}
+#ov{position:fixed;inset:0;background:#000a;display:none;align-items:flex-start;justify-content:center;overflow:auto;padding:30px 10px;z-index:20}
+#ov .box{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px;width:100%;max-width:640px}
+.err{background:#3b1418;border:1px solid var(--red);border-radius:8px;padding:8px 12px;margin:8px 0;color:#fecaca}.ok{color:var(--g)}
+.bar{display:flex;align-items:center;gap:8px;margin:5px 0}.bar i{display:block;height:14px;background:var(--g);border-radius:4px}.bar span{min-width:110px}
+#toast{position:fixed;bottom:18px;right:18px;background:var(--c2);border:1px solid var(--g);padding:10px 16px;border-radius:10px;display:none;z-index:30}
+@media(max-width:760px){body{flex-direction:column}nav{width:100%;height:auto;display:flex;overflow-x:auto;padding:6px;z-index:5}nav h1{display:none}nav a{white-space:nowrap}main{padding:12px}}
+</style></head><body>
+<nav id="nav"></nav><main id="app"></main><div id="ov"><div class="box" id="mb"></div></div><div id="toast"></div>
+<script>
+(()=>{'use strict';
+//#ENGINE_START
+const FMT={T20:{balls:120,open:60,thr:20,lo:.85,hi:1.15},ODI:{balls:300,open:150,thr:30,lo:.80,hi:1.20}};
+const PITCH=['Green','Dusty','Dead'],WEATHER=['Cloudy','Clear Sky'];
+const CAT={Top:[1,2,3],Middle:[4,5,6],Lower:[7,8,9,10,11]};
+const catOf=pos=>pos<=3?'Top':pos<=6?'Middle':'Lower';
+const rnd=Math.random,BK={strength:'s',neutral:'n',weakness:'w'};
+const profileType=p=>PITCH.includes(p.strength)?'pitch':WEATHER.includes(p.strength)?'weather':'none';
+// Bucket choice: weather profiles ignore pitch; pitch profiles ignore weather; no profile = neutral.
+function pickBucket(p,c){const t=profileType(p);if(t==='none')return'neutral';const v=t==='pitch'?c.pitch:c.weather;return v===p.strength?'strength':v===p.weakness?'weakness':'neutral'}
+function validateProfile(p){const e=[],L={avg:'Average',sr:'Strike rate',cons:'Consistency'};
+ for(const k of['avg','sr','cons']){const s=p.s[k],n=p.n[k],w=p.w[k];
+  if([s,n,w].some(v=>!isFinite(v)||v<=0)){e.push(L[k]+': enter positive numbers in all three buckets.');continue}
+  if(!(s>n&&n>w))e.push(`${L[k]}: Strength (${s}) > Neutral (${n}) > Weakness (${w}) is required.`);
+  if(k==='cons'&&s>100)e.push('Consistency cannot exceed 100%.')}
+ const S=p.strength||'None',W=p.weakness||'None';
+ if(S==='None'&&W!=='None')e.push('Weakness must be None when Strength is None.');
+ if(S!=='None'){const grp=PITCH.includes(S)?PITCH:WEATHER;if(!grp.includes(S))e.push('Invalid strength condition.');
+  if(W!=='None'&&(!grp.includes(W)||W===S))e.push('Weakness must be a different condition from the same category (pitch and weather cannot be mixed).')}
+ return e}
+const lowMean=T=>T/2.5-.5;
+// Scoring distribution: P(runs>=T)=consistency exactly; sub-T scores skew low; >=T scores are T + exponential tail
+// whose mean is solved so that overall mean runs per dismissal equals the configured average.
+function genInnings(b,fmt){const F=FMT[fmt],T=F.thr,c=b.cons/100;let runs;
+ if(rnd()>=c)runs=Math.floor(T*Math.pow(rnd(),1.5));
+ else{const mH=c>0?Math.max(T+1,(b.avg-(1-c)*lowMean(T))/c):T+1;runs=T+Math.floor(-Math.log(1-rnd())*(mH-T+.5))}
+ runs=Math.min(runs,400);
+ const sr=b.sr*(F.lo+(F.hi-F.lo)*rnd());
+ let balls=runs===0?1+Math.floor(rnd()*6):Math.max(Math.ceil(runs/6),Math.round(runs*100/sr));
+ return{runs,balls}}
+function boundaries(runs,balls){const sr=runs/balls*100,fr=Math.min(.75,Math.max(0,(sr-70)/190)),B=runs*fr*(.8+.4*rnd());
+ let s=Math.floor(B*(.15+.45*rnd())/6),f=Math.floor((B-6*s)/4);
+ while(f+s>balls){if(f>0)f--;else s--}while(4*f+6*s>runs){if(f>0)f--;else s--}return{fours:Math.max(0,f),sixes:Math.max(0,s)}}
+function simulateInnings(xi,cond,fmt){const F=FMT[fmt];let pool=[F.open,F.open];const rows=[];let wk=0,total=0,balls=0;
+ for(let i=0;i<xi.length;i++){
+  pool=pool.filter(x=>x>0).sort((a,b)=>b-a);
+  if(wk>=10||!pool.length){rows.push({pid:xi[i].id,name:xi[i].name,pos:i+1,dnb:true});continue}
+  const p=xi[i],alloc=pool.shift(),bucket=pickBucket(p,cond),pr=genInnings(p[BK[bucket]],fmt);let runs,bl,out;
+  if(pr.balls>alloc){bl=alloc;runs=Math.min(pr.runs,Math.round(pr.runs*alloc/pr.balls));out=true;out=false}
+  else{bl=pr.balls;runs=pr.runs;out=true}
+  const bd=boundaries(runs,Math.max(bl,1));if(bl===0){bd.fours=0;bd.sixes=0}
+  if(out){wk++;const un=alloc-bl;if(un>0)pool.push(un)}
+  total+=runs;balls+=bl;
+  rows.push({pid:p.id,name:p.name,pos:i+1,bucket,alloc,predRuns:pr.runs,predBalls:pr.balls,runs,balls:bl,fours:bd.fours,sixes:bd.sixes,out});}
+ const status=wk>=10?'All out':balls>=F.balls?'Innings complete (balls exhausted)':'Innings complete (allocation/batting order exhausted)';
+ return{rows,total,wk,balls,status}}
+function testPlayer(b,fmt,n){const F=FMT[fmt];let R=0,B=0,c=0,mn=1e9,mx=0;
+ for(let i=0;i<n;i++){const g=genInnings(b,fmt);R+=g.runs;B+=g.balls;if(g.runs>=F.thr)c++;if(g.runs>=15){const s=g.runs/g.balls*100;mn=Math.min(mn,s);mx=Math.max(mx,s)}}
+ return{avg:R/n,cons:c/n*100,sr:R/B*100,minSR:mn,maxSR:mx,n}}
+function randProfile(cat,i){const base={Top:[42,135,74],Middle:[36,140,68],Lower:[22,120,45]}[cat],j=(i*7)%9-4;
+ const [a,s,c]=[base[0]+j,base[1]+j*2,base[2]+j],r=x=>Math.round(x*10)/10;
+ return{s:{avg:r(a*1.25),sr:r(s*1.12),cons:Math.min(95,c+10)},n:{avg:r(a),sr:r(s),cons:c},w:{avg:r(a*.7),sr:r(s*.85),cons:c-12}}}
+function integrityCheck(N){let bad=0,msgs=[];const cats=['Top','Top','Top','Middle','Middle','Middle','Lower','Lower','Lower','Lower','Lower'];
+ const cs=[['Green','Dusty'],['Cloudy','Clear Sky'],['None','None'],['Dead','Green']];
+ for(let k=0;k<N;k++){const fmt=k%2?'ODI':'T20',F=FMT[fmt];
+  const xi=cats.map((c,i)=>{const q=cs[(i+k)%4];return{id:'p'+i,name:'P'+i,strength:q[0],weakness:q[1],...randProfile(c,i+k)}});
+  const r=simulateInnings(xi,{pitch:PITCH[k%3],weather:WEATHER[k%2]},fmt);let e=[],sb=0,sr=0,w=0;
+  r.rows.forEach(x=>{if(x.dnb)return;sb+=x.balls;sr+=x.runs;if(!x.out)0;else w++;
+   if(x.balls>x.alloc)e.push('balls>alloc');if(x.out&&(x.runs!==x.predRuns||x.balls!==x.predBalls))e.push('out!=pred');
+   if(!x.out&&(x.runs>x.predRuns||x.balls!==x.alloc))e.push('notout rule');if(4*x.fours+6*x.sixes>x.runs||x.fours+x.sixes>x.balls)e.push('boundaries')});
+  if(sb>F.balls)e.push('total balls>limit');if(sb!==r.balls||sr!==r.total)e.push('totals mismatch');if(w!==r.wk||w>10)e.push('wickets');
+  if(e.length){bad++;if(msgs.length<5)msgs.push(fmt+': '+e.join(', '))}}
+ return{runs:N,bad,msgs}}
+//#ENGINE_END
+
+const KEY='cricketBattingSim_v1',$=s=>document.querySelector(s),uid=()=>Math.random().toString(36).slice(2,10);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const blank=()=>({teams:[],players:[],matches:[],settings:{labN:1000}});
+let db=(()=>{try{return Object.assign(blank(),JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){return blank()}})();
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){toast('Storage error: '+e.message)}};
+const team=id=>db.teams.find(t=>t.id===id),player=id=>db.players.find(p=>p.id===id),f2=x=>x==null||!isFinite(x)?'–':(+x).toFixed(2);
+const S={view:'dash',pf:'',mid:null,sf:'T20',ca:'',cb:'',draft:null,lab:null};
+const toast=m=>{const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(toast.h);toast.h=setTimeout(()=>t.style.display='none',2600)};
+const modal=h=>{$('#mb').innerHTML=h;$('#ov').style.display='flex'},closeM=()=>$('#ov').style.display='none';
+const confirmM=(msg,fn)=>{modal(`<h3>Please confirm</h3><p>${esc(msg)}</p><div class="row"><button class="s" data-act="close">Cancel</button><button class="d" data-act="yes">Confirm</button></div>`);S.yes=fn};
+const overs=b=>Math.floor(b/6)+'.'+b%6,sel=(id,opts,v,extra='')=>`<select id="${id}" ${extra}>${opts.map(o=>{const[val,lab]=Array.isArray(o)?o:[o,o];return`<option value="${esc(val)}" ${val===v?'selected':''}>${esc(lab)}</option>`}).join('')}</select>`;
+const bar=(items,fmt=x=>x)=>{const m=Math.max(...items.map(i=>i[1]),1);return items.map(i=>`<div class="bar"><span class="l">${esc(i[0])}</span><i style="width:${i[1]/m*60}%"></i><b>${fmt(i[1])}</b></div>`).join('')};
+const empty=t=>`<p class="mu">${t}</p>`;
+
+// ---------- stats (derived from match history) ----------
+const doneM=()=>db.matches.filter(m=>m.status==='done');
+function rowsFor(pid,fmt){const o=[];doneM().forEach(m=>{if(m.fmt!==fmt)return;m.innings.forEach(i=>i.rows.forEach(r=>{if(r.pid===pid&&!r.dnb)o.push(r)}))});return o}
+function agg(rows,fmt){const thr=FMT[fmt].thr,inn=rows.length,runs=rows.reduce((a,r)=>a+r.runs,0),balls=rows.reduce((a,r)=>a+r.balls,0),no=rows.filter(r=>!r.out).length;
+ return{inn,runs,balls,no,avg:inn-no?runs/(inn-no):null,sr:balls?runs/balls*100:null,hs:rows.reduce((a,r)=>Math.max(a,r.runs),0),f:rows.filter(r=>r.runs>=50&&r.runs<100).length,h:rows.filter(r=>r.runs>=100).length,cons:inn?rows.filter(r=>r.runs>=thr).length/inn*100:null}}
+const matchesOf=(pid,fmt)=>doneM().filter(m=>m.fmt===fmt&&(m.xi1.includes(pid)||m.xi2.includes(pid))).length;
+const resultText=m=>{const[a,b]=m.innings;return b.total>a.total?`${m.t2n} won by ${10-b.wk} wickets`:a.total>b.total?`${m.t1n} won by ${a.total-b.total} runs`:'Match tied'};
+
+// ---------- views ----------
+const V={};
+V.dash=()=>{const ms=doneM(),all=[];ms.forEach(m=>m.innings.forEach(i=>i.rows.forEach(r=>{if(!r.dnb)all.push({...r,fmt:m.fmt,team:i.team})})));
+ const by={};all.forEach(r=>{(by[r.pid]??={name:r.name,runs:0,inn:0,no:0})&&(by[r.pid].runs+=r.runs,by[r.pid].inn++,by[r.pid].no+=r.out?0:1)});
+ const lst=Object.values(by),top=[...lst].sort((a,b)=>b.runs-a.runs).slice(0,6),avgs=lst.filter(x=>x.inn>=3&&x.inn-x.no>0).map(x=>[x.name,x.runs/(x.inn-x.no)]).sort((a,b)=>b[1]-a[1]).slice(0,6);
+ const hs=[...all].sort((a,b)=>b.runs-a.runs).slice(0,5);
+ return`<h2>Dashboard</h2><div class="grid">${[['Teams',db.teams.length],['Players',db.players.length],['Matches',ms.length],['T20 matches',ms.filter(m=>m.fmt==='T20').length],['ODI matches',ms.filter(m=>m.fmt==='ODI').length]].map(k=>`<div class="kpi"><b>${k[1]}</b><span>${k[0]}</span></div>`).join('')}</div><br>
+<div class="grid g2"><div class="card"><h3>Recent results</h3>${ms.length?ms.slice(-5).reverse().map(m=>`<p><b>${esc(m.t1n)}</b> ${m.innings[0].total}/${m.innings[0].wk} v <b>${esc(m.t2n)}</b> ${m.innings[1].total}/${m.innings[1].wk} <span class="tag">${m.fmt}</span><br><span class="mu">${esc(m.result)}</span></p>`).join(''):empty('No completed matches yet. Create a match to get started.')}</div>
+<div class="card"><h3>Top run scorers</h3>${top.length?bar(top.map(x=>[x.name,x.runs])):empty('No data yet.')}</div>
+<div class="card"><h3>Highest individual scores</h3>${hs.length?bar(hs.map(x=>[`${x.name} (${x.fmt})`,x.runs]),x=>x):empty('No data yet.')}</div>
+<div class="card"><h3>Highest batting averages (min 3 inns)</h3>${avgs.length?bar(avgs,f2):empty('Needs players with 3+ innings.')}</div></div>
+${db.teams.length?'':'<div class="card">Start by creating teams and players — or load sample data in <a href="#" data-nav="set" style="color:var(--g)">Settings</a>.</div>'}`};
+
+V.teams=()=>`<h2>Team Management</h2><button data-act="teamForm">+ New team</button><br><br>${db.teams.length?db.teams.map(t=>{const ps=db.players.filter(p=>p.team===t.id);return`<div class="card"><div class="row"><div><h3>${esc(t.name)} ${t.abbr?`<span class="tag">${esc(t.abbr)}</span>`:''}</h3><span class="tag">Pitch: ${t.pitch}</span> <span class="tag">Weather: ${t.weather}</span></div><div style="text-align:right;flex:none"><button class="s sm" data-act="teamForm" data-id="${t.id}">Edit</button> <button class="d sm" data-act="teamDel" data-id="${t.id}">Delete</button></div></div><p class="mu">${ps.length} players: ${ps.map(p=>`${esc(p.name)} (${p.cat})`).join(', ')||'none yet'}</p></div>`}).join(''):empty('No teams yet.')}`;
+V.players=()=>{const ps=db.players.filter(p=>!S.pf||p.team===S.pf);const c=(b)=>`${b.avg}/${b.sr}/${b.cons}%`;
+ return`<h2>Player Management</h2><div class="row"><div>${sel('pf',[['','All teams'],...db.teams.map(t=>[t.id,t.name])],S.pf,'data-ch="pf"')}</div><div style="flex:none"><button data-act="playerForm">+ New player</button></div></div><br><div class="card tw"><table><tr><th>Player</th><th>Team</th><th>Category</th><th>Strength</th><th>Weakness</th><th>S: avg/SR/cons</th><th>N: avg/SR/cons</th><th>W: avg/SR/cons</th><th></th></tr>${ps.map(p=>`<tr><td>${esc(p.name)}</td><td class="l">${esc(team(p.team)?.name||'?')}</td><td class="l">${p.cat}</td><td class="l strength">${p.strength}</td><td class="l weakness">${p.weakness}</td><td>${c(p.s)}</td><td>${c(p.n)}</td><td>${c(p.w)}</td><td><button class="s sm" data-act="playerForm" data-id="${p.id}">Edit</button> <button class="d sm" data-act="playerDel" data-id="${p.id}">Del</button></td></tr>`).join('')||'<tr><td colspan="9" class="mu">No players.</td></tr>'}</table></div>`};
+
+const D=()=>S.draft??(S.draft={t1:'',t2:'',host:'',fmt:'T20',pitch:'',weather:'',xi1:Array(11).fill(''),xi2:Array(11).fill('')});
+function xiHtml(k,tid){const d=D(),xi=d['xi'+k];if(!tid)return empty('Select team first.');
+ return`<div class="card"><h3>${esc(team(tid)?.name)} — batting order <button class="s sm" data-act="auto" data-id="${k}">Auto-fill</button></h3>${xi.map((pid,i)=>{const cat=catOf(i+1),opts=db.players.filter(p=>p.team===tid&&p.cat===cat&&(p.id===pid||!xi.includes(p.id)));
+  return`<div class="row" style="margin:3px 0"><span style="flex:none;min-width:70px">#${i+1} <span class="tag">${cat}</span></span>${sel('x',[['','— select —'],...opts.map(p=>[p.id,`${p.name} · ${p.n.avg} avg · ${p.n.sr} SR · ${p.n.cons}%`])],pid,`data-ch="xi${k}:${i}"`)}</div>`}).join('')}</div>`}
+V.create=()=>{const d=D(),tn=[['','— select —'],...db.teams.map(t=>[t.id,t.name])],hosts=[d.t1,d.t2].filter(Boolean).map(id=>[id,team(id).name]);
+ return`<h2>Create Match</h2><div class="card"><div class="row"><div><label>Team 1 (bats first)</label>${sel('t1',tn,d.t1,'data-ch="t1"')}</div><div><label>Team 2</label>${sel('t2',tn,d.t2,'data-ch="t2"')}</div><div><label>Host team</label>${sel('h',[['','— select —'],...hosts],d.host,'data-ch="host"')}</div><div><label>Format</label>${sel('f',['T20','ODI'],d.fmt,'data-ch="fmt"')}</div></div>
+<div class="row"><div><label>Pitch (override allowed)</label>${sel('p',PITCH,d.pitch,'data-ch="pitch"')}</div><div><label>Weather (override allowed)</label>${sel('w',WEATHER,d.weather,'data-ch="weather"')}</div></div>
+${d.host?`<p>Final conditions: <span class="tag">Pitch ${d.pitch}</span> <span class="tag">Weather ${d.weather}</span> <span class="tag">${d.fmt}: ${FMT[d.fmt].balls} balls</span> ${d.pitch!==team(d.host).pitch||d.weather!==team(d.host).weather?'<span class="neutral">(override — saved team conditions are unchanged)</span>':'<span class="mu">(host home conditions)</span>'}</p>`:''}</div>
+<div class="grid g2"><div>${xiHtml(1,d.t1)}</div><div>${xiHtml(2,d.t2)}</div></div><button data-act="startMatch">Start match</button>`};
+
+const card=(i,m)=>`<div class="card"><h3>${esc(i.team)} innings</h3><p><b style="font-size:22px">${i.total}/${i.wk}</b> &nbsp; ${overs(i.balls)} overs (${i.balls}/${FMT[m.fmt].balls} balls) · RR ${f2(i.balls?i.total/i.balls*6:0)} · Extras 0 (not modelled) · <span class="mu">${i.status}</span></p><div class="tw"><table><tr><th>Batter</th><th>Runs</th><th>Balls</th><th>4s</th><th>6s</th><th>SR</th><th>Status</th><th>Bucket</th><th>Alloc</th><th>Predicted</th></tr>${i.rows.filter(r=>!r.dnb).map(r=>`<tr><td>${r.pos}. ${esc(r.name)}</td><td><b>${r.runs}</b></td><td>${r.balls}</td><td>${r.fours}</td><td>${r.sixes}</td><td>${f2(r.balls?r.runs/r.balls*100:0)}</td><td>${r.out?'Out':'<b class="ok">Not Out</b>'}</td><td class="${r.bucket}">${r.bucket}</td><td>${r.alloc}</td><td>${r.predRuns}(${r.predBalls})</td></tr>`).join('')}</table></div>${i.rows.some(r=>r.dnb)?`<p class="mu">Did not bat: ${i.rows.filter(r=>r.dnb).map(r=>esc(r.name)).join(', ')}</p>`:''}</div>`;
+V.centre=()=>{const m=db.matches.find(x=>x.id===S.mid);if(!m){const ip=db.matches.filter(x=>x.status!=='done');return`<h2>Match Centre</h2>${ip.length?ip.map(x=>`<div class="card">${esc(x.t1n)} v ${esc(x.t2n)} (${x.fmt}) <button class="sm" data-act="open" data-id="${x.id}">Resume</button></div>`).join(''):empty('No active match. Create a match first, or open one from Match History.')}`}
+ const n=m.innings.length;return`<h2>${esc(m.t1n)} v ${esc(m.t2n)} <span class="tag">${m.fmt}</span></h2><p class="mu">${new Date(m.date).toLocaleString()} · Host: ${esc(m.hostn)} · Pitch ${m.pitch} · Weather ${m.weather}</p>
+${m.innings.map(i=>card(i,m)).join('')}${n<2?`<button data-act="sim" data-id="${n}">Simulate ${n?'2nd':'1st'} innings (${esc(n?m.t2n:m.t1n)} bat${n?`, target ${m.innings[0].total+1}`:''})</button>`:`<div class="card"><h3>Result</h3><p style="font-size:18px"><b>${esc(m.result)}</b></p><p class="mu">${esc(m.t1n)} ${m.innings[0].total}/${m.innings[0].wk} · ${esc(m.t2n)} ${m.innings[1].total}/${m.innings[1].wk}</p></div>`}`};
+
+V.stats=()=>{const fmt=S.sf,pl=db.players.map(p=>({p,a:agg(rowsFor(p.id,fmt),fmt),m:matchesOf(p.id,fmt)}));
+ const bl=(p)=>['strength','neutral','weakness'].map(b=>{const r=rowsFor(p.id,fmt).filter(x=>x.bucket===b),a=agg(r,fmt);return`<tr><td class="${b}">${b}</td><td>${a.inn}</td><td>${a.runs}</td><td>${f2(a.avg)}</td><td>${f2(a.sr)}</td><td>${f2(a.cons)}%</td></tr>`}).join('');
+ const cmp=[S.ca,S.cb].filter(Boolean).map(player).filter(Boolean);
+ return`<h2>Player Statistics</h2><div class="row"><div style="flex:none">${sel('sf',['T20','ODI'],fmt,'data-ch="sf"')}</div></div><br><div class="card tw"><table><tr><th>Player</th><th>M</th><th>Inns</th><th>Runs</th><th>Balls</th><th>Avg</th><th>SR</th><th>HS</th><th>50s</th><th>100s</th><th>NO</th><th>Cons% (${FMT[fmt].thr}+)</th></tr>${pl.map(({p,a,m})=>`<tr><td>${esc(p.name)}</td><td>${m}</td><td>${a.inn}</td><td>${a.runs}</td><td>${a.balls}</td><td>${f2(a.avg)}</td><td>${f2(a.sr)}</td><td>${a.inn?a.hs:'–'}</td><td>${a.f}</td><td>${a.h}</td><td>${a.no}</td><td>${f2(a.cons)}</td></tr>`).join('')||'<tr><td colspan="12" class="mu">No players.</td></tr>'}</table></div>
+<div class="card"><h3>Compare / condition breakdown (${fmt})</h3><div class="row"><div>${sel('ca',[['','Player A'],...db.players.map(p=>[p.id,p.name])],S.ca,'data-ch="ca"')}</div><div>${sel('cb',[['','Player B'],...db.players.map(p=>[p.id,p.name])],S.cb,'data-ch="cb"')}</div></div><div class="grid g2">${cmp.map(p=>{const a=agg(rowsFor(p.id,fmt),fmt);return`<div><h3>${esc(p.name)}</h3><table><tr><td>Innings / Runs</td><td>${a.inn} / ${a.runs}</td></tr><tr><td>Average / SR</td><td>${f2(a.avg)} / ${f2(a.sr)}</td></tr><tr><td>Consistency</td><td>${f2(a.cons)}% (config ${p.n.cons}%)</td></tr><tr><td>HS / 50s / 100s</td><td>${a.hs} / ${a.f} / ${a.h}</td></tr></table><table><tr><th>Bucket</th><th>Inns</th><th>Runs</th><th>Avg</th><th>SR</th><th>Cons</th></tr>${bl(p)}</table></div>`}).join('')}</div></div>`};
+
+V.hist=()=>`<h2>Match History</h2><div class="card tw"><table><tr><th>Date</th><th>Match</th><th>Fmt</th><th>Host</th><th>Pitch</th><th>Weather</th><th>Scores</th><th>Result</th><th></th></tr>${[...db.matches].reverse().map(m=>`<tr><td>${new Date(m.date).toLocaleDateString()}</td><td class="l">${esc(m.t1n)} v ${esc(m.t2n)}</td><td>${m.fmt}</td><td class="l">${esc(m.hostn)}</td><td>${m.pitch}</td><td>${m.weather}</td><td>${m.innings.map(i=>i.total+'/'+i.wk).join(' · ')||'–'}</td><td class="l">${esc(m.result||'In progress')}</td><td><button class="sm" data-act="open" data-id="${m.id}">Open</button> <button class="d sm" data-act="matchDel" data-id="${m.id}">Del</button></td></tr>`).join('')||'<tr><td colspan="9" class="mu">No matches yet.</td></tr>'}</table></div>`;
+
+V.set=()=>{const L=S.lab||{};return`<h2>Settings</h2><div class="card"><h3>Data</h3><div class="row"><button data-act="export">Export JSON</button><label class="btn s" style="margin:0;text-align:center;color:var(--tx)">Import JSON<input type="file" id="imp" accept=".json" style="display:none"></label><button class="s" data-act="sample">Load sample data</button><button class="d" data-act="reset">Reset all data</button></div><p class="mu">Everything is stored in this browser's LocalStorage. Career statistics are derived from match history, not stored separately.</p></div>
+<div class="card"><h3>Simulation Lab — statistical validation</h3><div class="row"><div><label>Player</label>${sel('lp',[['','— select —'],...db.players.map(p=>[p.id,p.name])],L.p||'')}</div><div><label>Format</label>${sel('lf',['T20','ODI'],L.f||'T20')}</div><div><label>Match pitch</label>${sel('lpi',PITCH,L.pi||'Green')}</div><div><label>Match weather</label>${sel('lw',WEATHER,L.w||'Cloudy')}</div><div><label>Innings</label>${sel('ln',['100','1000','10000'],String(L.n||1000))}</div></div><br><div class="row"><button data-act="lab">Run player test</button><button class="s" data-act="integ">Run engine integrity check (400 innings)</button></div><div id="labout">${L.out||''}</div></div>
+<div class="card"><h3>Rules &amp; assumptions</h3><p class="mu">Not-out batters use their full allocation and leave the pool empty-handed; innings end at 10 wickets or when no balls remain. Extras are not modelled. The chasing innings is played in full (no early stop at the target); the result uses the full-innings score. Average is measured per dismissal using unconstrained innings; allocation capping can lower in-match averages.</p></div>`};
+
+// ---------- forms ----------
+const condOpts=s=>s==='None'?['None']:['None',...(PITCH.includes(s)?PITCH:WEATHER).filter(x=>x!==s)];
+const nIn=(id,v)=>`<input type="number" step="any" id="${id}" value="${v??''}">`;
+function teamForm(id){const t=team(id)||{name:'',abbr:'',pitch:'Dusty',weather:'Clear Sky'};modal(`<h3>${id?'Edit':'New'} team</h3><div id="fe"></div><label>Team name</label><input id="tn" value="${esc(t.name)}"><label>Abbreviation / logo text</label><input id="ta" maxlength="4" value="${esc(t.abbr)}"><div class="row"><div><label>Home pitch</label>${sel('tp',PITCH,t.pitch)}</div><div><label>Home weather</label>${sel('tw',WEATHER,t.weather)}</div></div><br><div class="row"><button class="s" data-act="close">Cancel</button><button data-act="teamSave" data-id="${id||''}">Save</button></div>`)}
+function playerForm(id){const p=player(id)||{name:'',team:S.pf||db.teams[0]?.id||'',cat:'Top',strength:'None',weakness:'None',s:{},n:{},w:{}};
+ if(!db.teams.length)return toast('Create a team first.');
+ const row=(k,l)=>`<tr><td>${l}</td><td>${nIn('s_'+k,p.s[k])}</td><td>${nIn('n_'+k,p.n[k])}</td><td>${nIn('w_'+k,p.w[k])}</td></tr>`;
+ modal(`<h3>${id?'Edit':'New'} player</h3><div id="fe"></div><div class="row"><div><label>Name</label><input id="pn" value="${esc(p.name)}"></div><div><label>Team</label>${sel('pt',db.teams.map(t=>[t.id,t.name]),p.team)}</div><div><label>Batting category</label>${sel('pc',Object.keys(CAT).map(c=>[c,`${c} (pos ${CAT[c][0]}–${CAT[c].at(-1)})`]),p.cat)}</div></div>
+<div class="row"><div><label>Strength condition</label>${sel('ps',['None',...PITCH,...WEATHER],p.strength,'data-ch="ps"')}</div><div><label>Weakness condition</label><span id="pwh">${sel('pw',condOpts(p.strength),p.weakness,'data-ch="pw"')}</span></div></div><p class="mu" id="neu"></p>
+<table><tr><th></th><th>Strength</th><th>Neutral</th><th>Weakness</th></tr>${row('avg','Average')}${row('sr','Strike rate')}${row('cons','Consistency %')}</table><br><div class="row"><button class="s" data-act="close">Cancel</button><button data-act="playerSave" data-id="${id||''}">Save</button></div>`);neutralTxt()}
+function neutralTxt(){const s=$('#ps').value,w=$('#pw').value,all=s==='None'?'All conditions':[...(PITCH.includes(s)?PITCH:WEATHER)].filter(x=>x!==s&&x!==w).join(', ')||'—';$('#neu').textContent='Neutral conditions: '+all}
+const num=id=>parseFloat($('#'+id).value);
+
+// ---------- actions ----------
+const A={close:closeM,yes(){closeM();S.yes&&S.yes()},
+ teamForm:(id)=>teamForm(id),
+ teamSave(id){const name=$('#tn').value.trim(),e=[];if(!name)e.push('Team name is required.');if(db.teams.some(t=>t.id!==id&&t.name.toLowerCase()===name.toLowerCase()))e.push('A team with this name already exists.');
+  if(e.length)return $('#fe').innerHTML=e.map(x=>`<div class="err">${x}</div>`).join('');
+  const o={name,abbr:$('#ta').value.trim().toUpperCase(),pitch:$('#tp').value,weather:$('#tw').value};
+  if(id)Object.assign(team(id),o);else db.teams.push({id:uid(),...o});save();closeM();render()},
+ teamDel(id){confirmM('Delete this team and all of its players? Saved matches keep their scorecards.',()=>{db.teams=db.teams.filter(t=>t.id!==id);db.players=db.players.filter(p=>p.team!==id);S.draft=null;save();render()})},
+ playerForm:id=>playerForm(id),
+ playerSave(id){const g=b=>({avg:num(b+'_avg'),sr:num(b+'_sr'),cons:num(b+'_cons')});
+  const p={name:$('#pn').value.trim(),team:$('#pt').value,cat:$('#pc').value,strength:$('#ps').value,weakness:$('#pw').value,s:g('s'),n:g('n'),w:g('w')};
+  const e=[];if(!p.name)e.push('Player name is required.');e.push(...validateProfile(p));
+  if(e.length)return $('#fe').innerHTML=e.map(x=>`<div class="err">${esc(x)}</div>`).join('');
+  if(id)Object.assign(player(id),p);else db.players.push({id:uid(),...p});S.draft=null;save();closeM();render()},
+ playerDel(id){confirmM('Delete this player?',()=>{db.players=db.players.filter(p=>p.id!==id);S.draft=null;save();render()})},
+ auto(k){const d=D(),tid=d['t'+k];if(!tid)return;const used=new Set();d['xi'+k]=Array.from({length:11},(_,i)=>{const c=db.players.filter(p=>p.team===tid&&p.cat===catOf(i+1)&&!used.has(p.id)).sort((a,b)=>b.n.avg-a.n.avg)[0];if(c)used.add(c.id);return c?c.id:''});render()},
+ startMatch(){const d=D(),e=[];if(!d.t1||!d.t2)e.push('Select both teams.');else if(d.t1===d.t2)e.push('Teams must be different.');if(!d.host)e.push('Select the host team.');
+  [1,2].forEach(k=>{const x=d['xi'+k];if(x.length!==11||x.some(v=>!v))e.push(`Team ${k}: select exactly 11 players.`);else{if(new Set(x).size!==11)e.push(`Team ${k}: duplicate players.`);x.forEach((id,i)=>{if(player(id)?.cat!==catOf(i+1))e.push(`Team ${k}: position ${i+1} needs a ${catOf(i+1)} Order batter.`)})}});
+  if(e.length)return modal(`<h3>Cannot start match</h3>${e.map(x=>`<div class="err">${esc(x)}</div>`).join('')}<button data-act="close">OK</button>`);
+  const m={id:uid(),date:Date.now(),fmt:d.fmt,t1:d.t1,t2:d.t2,t1n:team(d.t1).name,t2n:team(d.t2).name,host:d.host,hostn:team(d.host).name,pitch:d.pitch,weather:d.weather,xi1:[...d.xi1],xi2:[...d.xi2],innings:[],status:'live',result:null};
+  db.matches.push(m);S.mid=m.id;S.draft=null;save();go('centre')},
+ sim(k){const m=db.matches.find(x=>x.id===S.mid),xi=(k==0?m.xi1:m.xi2).map(player);if(xi.some(x=>!x))return toast('A selected player has been deleted.');
+  const r=simulateInnings(xi,{pitch:m.pitch,weather:m.weather},m.fmt);m.innings.push({team:k==0?m.t1n:m.t2n,...r});if(k==1){m.status='done';m.result=resultText(m)}save();render()},
+ open(id){S.mid=id;go('centre')},matchDel(id){confirmM('Delete this match from history?',()=>{db.matches=db.matches.filter(m=>m.id!==id);if(S.mid===id)S.mid=null;save();render()})},
+ export(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(db,null,1)],{type:'application/json'}));a.download='cricket_sim_data.json';a.click()},
+ reset(){confirmM('Erase ALL teams, players and matches? This cannot be undone.',()=>{db=blank();S.draft=null;S.mid=null;save();render()})},
+ sample(){if(db.teams.length&&!confirm('Add sample teams alongside existing data?'))return;sampleData();save();render();toast('Sample data added')},
+ lab(){const p=player($('#lp').value);if(!p)return toast('Select a player.');const fmt=$('#lf').value,c={pitch:$('#lpi').value,weather:$('#lw').value},n=+$('#ln').value,bk=pickBucket(p,c),b=p[BK[bk]],r=testPlayer(b,fmt,n),F=FMT[fmt];
+  S.lab={p:p.id,f:fmt,pi:c.pitch,w:c.weather,n};const ok=(a,t,tol)=>Math.abs(a-t)<=tol?'<b class="ok">PASS</b>':'<b class="weakness">REVIEW</b>';
+  const feas=b.avg<b.cons/100*F.thr+(1-b.cons/100)*lowMean(F.thr)?`<div class="err">Configured average is too low for this consistency/threshold; the targets cannot all be met.</div>`:'';
+  S.lab.out=`${feas}<p>Bucket used: <b class="${bk}">${bk}</b> (conditions: ${c.pitch}, ${c.weather}; profile type: ${profileType(p)}) · ${n} innings</p><table><tr><th>Metric</th><th>Configured</th><th>Actual</th><th>Check</th></tr><tr><td>Average</td><td>${b.avg}</td><td>${f2(r.avg)}</td><td>${ok(r.avg,b.avg,b.avg*.05)}</td></tr><tr><td>Consistency (${F.thr}+)</td><td>${b.cons}%</td><td>${f2(r.cons)}%</td><td>${ok(r.cons,b.cons,n>=1000?2:6)}</td></tr><tr><td>Strike rate</td><td>${b.sr}</td><td>${f2(r.sr)}</td><td>${ok(r.sr,b.sr,b.sr*.05)}</td></tr><tr><td>Per-innings SR range (15+ runs)</td><td>${f2(b.sr*F.lo)} – ${f2(b.sr*F.hi)}</td><td>${f2(r.minSR)} – ${f2(r.maxSR)}</td><td class="mu">rounding at low balls</td></tr></table>`;render()},
+ integ(){const r=integrityCheck(400);S.lab={...S.lab,out:`<p>${r.runs} innings simulated: ${r.bad?`<b class="weakness">${r.bad} failures</b><br>${r.msgs.map(esc).join('<br>')}`:'<b class="ok">all invariants passed</b> (allocation caps, ball totals, not-out rule, boundary consistency, wickets).'}</p>`};render()}};
+
+function sampleData(){const mk=(n,ab,p,w,names)=>{const t={id:uid(),name:n,abbr:ab,pitch:p,weather:w};db.teams.push(t);const cats=['Top','Top','Top','Top','Middle','Middle','Middle','Middle','Lower','Lower','Lower','Lower','Lower','Lower'],pref=[['Green','Dusty'],['Dusty','Dead'],['Cloudy','Clear Sky'],['Clear Sky','Cloudy'],['None','None'],['Dead','Green']];
+  names.split(',').forEach((nm,i)=>{const q=pref[i%6];db.players.push({id:uid(),name:nm,team:t.id,cat:cats[i],strength:q[0],weakness:q[1],...randProfile(cats[i],i)})})};
+ mk('India','IND','Dusty','Clear Sky','Arjun Mehta,Rohan Verma,Karan Singh,Vikram Rao,Sameer Iyer,Dev Patel,Nikhil Rao,Aman Gill,Ishan Das,Tarun Nair,Yash Kapoor,Manav Joshi,Pranav Shah,Rahul Bose');
+ mk('New Zealand','NZ','Green','Cloudy','Liam Carter,Noah Walker,Oliver Hayes,Jack Murray,Ethan Brooks,Mason Reid,Lucas Grant,Henry Cole,Finn Dawson,Ben Harper,Sam Fraser,Tom Elliott,Will Parker,Jake Morgan')}
+
+// ---------- events / routing ----------
+const NAV=[['dash','Dashboard'],['teams','Team Management'],['players','Player Management'],['create','Create Match'],['centre','Match Centre'],['stats','Player Statistics'],['hist','Match History'],['set','Settings']];
+function render(){$('#nav').innerHTML='<h1>🏏 Batting Simulator</h1>'+NAV.map(n=>`<a data-nav="${n[0]}" class="${S.view===n[0]?'on':''}">${n[1]}</a>`).join('');try{$('#app').innerHTML=V[S.view]()}catch(e){$('#app').innerHTML=`<div class="err">Render error: ${esc(e.message)}</div>`;console.error(e)}}
+function go(v){S.view=v;render();scrollTo(0,0)}
+document.addEventListener('click',e=>{const n=e.target.closest('[data-nav]');if(n){e.preventDefault();return go(n.dataset.nav)}const a=e.target.closest('[data-act]');if(a&&A[a.dataset.act])A[a.dataset.act](a.dataset.id||undefined)});
+document.addEventListener('change',e=>{const el=e.target;if(el.id==='imp'){const f=el.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const j=JSON.parse(r.result);if(!Array.isArray(j.teams)||!Array.isArray(j.players)||!Array.isArray(j.matches))throw Error('Missing teams/players/matches');db=Object.assign(blank(),j);S.draft=null;S.mid=null;save();render();toast('Import successful')}catch(x){toast('Import failed: '+x.message)}};r.readAsText(f);return}
+ if(S.view==='set'&&/^l[pfn]|^lpi$|^lw$/.test(el.id)){S.lab=Object.assign(S.lab||{},{});}
+ const c=el.dataset.ch;if(!c)return;const v=el.value,d=S.draft;
+ if(c==='pw'){neutralTxt();return}
+ if(c==='ps'){$('#pwh').innerHTML=sel('pw',condOpts(v),'None','data-ch="pw"');neutralTxt();return}
+ if(c==='pf')S.pf=v;else if(c==='sf')S.sf=v;else if(c==='ca')S.ca=v;else if(c==='cb')S.cb=v;
+ else{const dd=D();if(/^xi/.test(c)){const[k,i]=c.split(':');dd[k][+i]=v}else{dd[c]=v;
+   if(c==='t1'||c==='t2'){dd['xi'+c[1]]=Array(11).fill('');if(dd.host&&![dd.t1,dd.t2].includes(dd.host))dd.host='';if(!dd.host&&(dd.t1||dd.t2)&&false)0}
+   if(c==='host'||(c==='t1'||c==='t2')&&dd.host){const h=team(dd.host);if(h){dd.pitch=h.pitch;dd.weather=h.weather}}
+   if(c==='host'&&!v){dd.pitch='';dd.weather=''}}}
+ if(S.view==='create'&&!D().pitch){const h=team(D().host);if(h){D().pitch=h.pitch;D().weather=h.weather}}
+ render()});
+if(!D().pitch)D().pitch='Green',D().weather='Cloudy';
+render();
+})();
+</script></body></html>
